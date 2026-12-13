@@ -335,7 +335,9 @@ def _reel_data(df) -> list[dict]:
             "v": not manifest.is_empty(row.get("video_path")),
             "del": manifest.is_deleted(row.get("deleted")),
             "rev": None if manifest.is_empty(row.get("reviewed_at")) else str(row["reviewed_at"]),
-            "d": "" if manifest.is_empty(date) else str(date)[:10],
+            # Full timestamp, not just the day: the inbox sorts newest-first on
+            # it, and same-day reels need a real order. The UI shows [:10].
+            "d": "" if manifest.is_empty(date) else str(date)[:19],
         })
     return out
 
@@ -1692,7 +1694,11 @@ function needsReview(r) {
 function queueOf(name) {
   if (name === TRASH) return REELS.filter(r => delOf(r));
   const live = REELS.filter(r => !delOf(r));
-  if (name === INBOX) return live.filter(needsReview);
+  // Newest first: the inbox is where fresh saves land, so start with them.
+  // `d` is the reel's ISO publish time, so a string compare is chronological;
+  // undated reels sort last.
+  if (name === INBOX) return live.filter(needsReview)
+    .sort((a, b) => (b.d || '').localeCompare(a.d || ''));
   if (name === ALL)   return live;
   return live.filter(r => catOf(r) === name);   // a specific category
 }
@@ -1801,7 +1807,7 @@ function render() {
         : 'No video file for this reel.';
   }
   $('vcap').textContent = r.c || '(no caption)';
-  $('vsubcap').textContent = (r.o ? '@' + r.o : 'unknown') + (r.d ? '  ·  ' + r.d : '');
+  $('vsubcap').textContent = (r.o ? '@' + r.o : 'unknown') + (r.d ? '  ·  ' + r.d.slice(0, 10) : '');
   $('dur').textContent = '00:00';
   $('elapsed').textContent = '00:00';
   $('prog').style.width = '0%';
@@ -2226,7 +2232,7 @@ $('catov').addEventListener('click', e => { if (e.target === $('catov')) closeCa
 $('viewt').addEventListener('click', () => {
   const r = queue[cur];
   if (!r) return;
-  $('tovsub').textContent = (r.o ? '@' + r.o : '') + (r.d ? '  ·  ' + r.d : '');
+  $('tovsub').textContent = (r.o ? '@' + r.o : '') + (r.d ? '  ·  ' + r.d.slice(0, 10) : '');
   $('tfull').textContent = r.t || 'No speech detected.';
   $('tov').classList.add('on');
 });
