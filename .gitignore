@@ -1,0 +1,14 @@
+# Personal data — never commit
+data/
+output/
+*.session
+session-*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# macOS / local tooling
+.DS_Store
+.claude/settings.local.json

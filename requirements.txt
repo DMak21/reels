@@ -1,0 +1,6 @@
+instaloader>=4.16          # cookie store + session file only; see ig_api.py
+faster-whisper>=1.0.3
+mlx-whisper>=0.4.0        # Apple MLX backend (ANE/GPU); default TRANSCRIBE_BACKEND
+browser_cookie3>=0.19.1
+boto3>=1.34
+pandas>=2.0
