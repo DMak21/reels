@@ -444,11 +444,20 @@ def sync_video_farm(df, videos: Path) -> dict:
     live = manifest.active(df)
     wanted = {}
     for _, row in live.iterrows():
-        if manifest.is_empty(row.get("video_path")):
-            continue
-        src = Path(str(row["video_path"]))
-        if src.exists():
+        src = manifest.video_file(row)
+        if src is not None:
             wanted[f"{row['shortcode']}.mp4"] = src
+
+    # Refuse to prune when NOTHING resolved but the manifest says videos exist:
+    # that is a path problem (e.g. the project folder moved), not 1700 deletions,
+    # and pruning on it would empty the farm — the upload manifest for R2.
+    has_paths = sum(not manifest.is_empty(r.get("video_path")) for _, r in live.iterrows())
+    if has_paths and not wanted:
+        raise RuntimeError(
+            f"{has_paths} live reel(s) have a video_path but none resolved to a "
+            f"file (looked in the stored path and {config.VIDEO_DIR}). Refusing "
+            "to prune the video farm."
+        )
 
     # Drop stale links (reels deleted since the last build) so the farm
     # doesn't grow forever and the device copy stays in step.
@@ -522,8 +531,7 @@ def build_bundle(df, bundle_dir: Path) -> Path:
     # on the phone instead of guessed at from here.
     live_with_video = [
         str(r["shortcode"]) for _, r in manifest.active(df).iterrows()
-        if not manifest.is_empty(r.get("video_path"))
-        and (Path(str(r["video_path"]))).exists()
+        if manifest.video_file(r) is not None
     ]
     if live_with_video:
         (bundle_dir / "diag.html").write_text(
@@ -1098,10 +1106,15 @@ button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit
    (and risk drifting from the design on every iPad size), we scale the whole
    canvas uniformly to fit the viewport. 1366x1024 IS iPad Pro 12.9" landscape,
    so that device renders at 1:1; smaller iPads get an exact, slightly smaller
-   copy instead of a different layout. */
-#stage{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden;background:var(--bg)}
-#canvas{width:1366px;height:1024px;position:relative;flex:none;
-        transform:scale(var(--s,1));transform-origin:center center}
+   copy instead of a different layout. A screen wider than 4:3 widens the
+   canvas by --x (see fit()) rather than showing blank bands at the sides. */
+/* Positioned explicitly from fit(), NOT centred with grid/flex: the canvas's
+   layout box is bigger than the screen before scaling, so a grid track
+   overflows and starts at 0 — scaling about the centre then left a band at the
+   top/left and pushed the right/bottom off screen. */
+#stage{position:fixed;inset:0;overflow:hidden;background:var(--bg)}
+#canvas{width:calc(1366px + var(--x,0px));height:1024px;position:absolute;left:0;top:0;
+        transform:translate(var(--tx,0px),var(--ty,0px)) scale(var(--s,1));transform-origin:0 0}
 
 /* ---------- Sidebar ----------------------------------------------------- */
 #side{position:absolute;left:0;top:0;width:224px;height:1024px;background:var(--side)}
@@ -1143,19 +1156,19 @@ button{font-family:inherit;cursor:pointer;border:0;background:none;color:inherit
 #h1{position:absolute;left:260px;top:58px;width:650px;margin:0;font-size:28px;font-weight:700;
     line-height:34px;color:var(--ink)}
 #sub{position:absolute;left:260px;top:101px;width:760px;font-size:13px;color:var(--mute);line-height:16px}
-#prev{position:absolute;left:1090px;top:50px;width:100px;height:38px;border-radius:9px;background:#fff;
+#prev{position:absolute;left:calc(1090px + var(--x,0px));top:50px;width:100px;height:38px;border-radius:9px;background:#fff;
       border:1px solid var(--line);font-size:11px;font-weight:500;color:var(--ink)}
-#next{position:absolute;left:1200px;top:50px;width:120px;height:38px;border-radius:9px;background:var(--green);
+#next{position:absolute;left:calc(1200px + var(--x,0px));top:50px;width:120px;height:38px;border-radius:9px;background:var(--green);
       font-size:11px;font-weight:600;color:#fff}
 #prev[disabled],#next[disabled]{opacity:.4;cursor:default}
 
 /* ---------- Player card ------------------------------------------------- */
-#playercard{position:absolute;left:260px;top:154px;width:700px;height:680px;background:#fff;
+#playercard{position:absolute;left:260px;top:154px;width:calc(700px + var(--x,0px));height:680px;background:#fff;
             border:1px solid var(--line);border-radius:16px}
 /* touch-action:none so iOS hands us the whole vertical gesture instead of
    trying to pan/zoom the page with it — the swipe handler needs the full
    travel, and there is nothing to scroll here anyway. */
-#viewport{position:absolute;left:18px;top:18px;width:664px;height:498px;border-radius:12px;
+#viewport{position:absolute;left:18px;top:18px;width:calc(664px + var(--x,0px));height:498px;border-radius:12px;
           overflow:hidden;background:var(--vid);touch-action:none}
 
 /* Reel-change motion. Short and translate-only (no layout, no opacity on the
@@ -1209,38 +1222,38 @@ body.haspicked #pickbadge{display:flex}
 #vsubcap{position:absolute;left:22px;bottom:30px;width:420px;font-size:11px;color:var(--subcap);
          line-height:13px;pointer-events:none}
 
-#controls{position:absolute;left:18px;top:528px;width:664px;height:134px;background:var(--ctl);
+#controls{position:absolute;left:18px;top:528px;width:calc(664px + var(--x,0px));height:134px;background:var(--ctl);
           border-radius:12px}
-#trackwrap{position:absolute;left:22px;top:18px;width:620px;height:24px;cursor:pointer;
+#trackwrap{position:absolute;left:22px;top:18px;width:calc(620px + var(--x,0px));height:24px;cursor:pointer;
            display:flex;align-items:center}
 #track{position:relative;width:100%;height:5px;border-radius:3px;background:var(--line)}
 #prog{position:absolute;left:0;top:0;height:5px;width:0;border-radius:3px;background:var(--green)}
 #scrub{position:absolute;top:50%;left:0;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;
        background:#fff;border:3px solid var(--green);box-shadow:0 1px 4px rgba(0,0,0,.2)}
 #elapsed{position:absolute;left:22px;top:42px;font-size:11px;font-weight:500;color:var(--ink);line-height:13px}
-#dur{position:absolute;left:586px;top:42px;width:56px;text-align:right;font-size:11px;font-weight:500;
+#dur{position:absolute;left:calc(586px + var(--x,0px));top:42px;width:56px;text-align:right;font-size:11px;font-weight:500;
      color:var(--mute);line-height:13px}
 #pp{position:absolute;left:22px;top:72px;width:42px;height:42px;border-radius:21px;background:var(--green);
     color:#fff;font-size:15px;font-weight:700;display:grid;place-items:center}
 #mute{position:absolute;left:76px;top:72px;height:42px;padding:0 8px;font-size:13px;font-weight:500;
       color:var(--ink);display:grid;place-items:center}
 #mute.off{color:#b4bbb6}
-#speed{position:absolute;left:556px;top:72px;width:40px;height:42px;font-size:12px;font-weight:500;
+#speed{position:absolute;left:calc(556px + var(--x,0px));top:72px;width:40px;height:42px;font-size:12px;font-weight:500;
        color:var(--ink)}
-#fs{position:absolute;left:606px;top:72px;width:36px;height:42px;font-size:18px;font-weight:500;color:var(--ink)}
+#fs{position:absolute;left:calc(606px + var(--x,0px));top:72px;width:36px;height:42px;font-size:18px;font-weight:500;color:var(--ink)}
 
 /* ---------- Transcript card -------------------------------------------- */
-#tcard{position:absolute;left:260px;top:854px;width:700px;height:142px;background:#fff;
+#tcard{position:absolute;left:260px;top:854px;width:calc(700px + var(--x,0px));height:142px;background:#fff;
        border:1px solid var(--line);border-radius:14px}
 #tcard .lbl{position:absolute;left:20px;top:20px;font-size:10px;font-weight:700;color:var(--green);
             letter-spacing:.09em}
-#ttext{position:absolute;left:20px;top:48px;width:650px;height:74px;font-size:13px;color:var(--ink);
+#ttext{position:absolute;left:20px;top:48px;width:calc(650px + var(--x,0px));height:74px;font-size:13px;color:var(--ink);
        line-height:19px;overflow:hidden;
        display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 #ttext.none{color:var(--mute);font-style:italic}
 
 /* ---------- Inspector --------------------------------------------------- */
-#insp{position:absolute;left:982px;top:154px;width:364px;height:842px;background:#fff;
+#insp{position:absolute;left:calc(982px + var(--x,0px));top:154px;width:364px;height:842px;background:#fff;
       border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column}
 #insp h2{margin:0;font-size:19px;font-weight:700;line-height:23px}
 #meta{margin-top:12px;font-size:11px;font-weight:500;color:var(--mute);line-height:13px;white-space:pre-wrap}
@@ -1277,7 +1290,7 @@ hr{border:0;border-top:1px solid var(--line);margin:20px 0 0}
        font-size:10px;font-weight:600;color:var(--delink)}
 #delhelp{margin-top:14px}
 #kb{margin-top:28px;font-size:9px;color:var(--mute);white-space:pre-wrap}
-#empty{position:absolute;left:260px;top:154px;width:1086px;height:842px;display:none;
+#empty{position:absolute;left:260px;top:154px;width:calc(1086px + var(--x,0px));height:842px;display:none;
        place-items:center;text-align:center;background:#fff;border:1px solid var(--line);border-radius:16px}
 body.isempty #empty{display:grid}
 body.isempty #playercard,body.isempty #tcard,body.isempty #insp,
@@ -2307,9 +2320,22 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- Fit the fixed design canvas to this screen ----------------- */
+/* Scale to fit, then hand any leftover WIDTH to the canvas instead of leaving
+   it as blank bands. Safari's address/tab bars eat height, so a landscape iPad
+   is always wider than the 4:3 design (12.9": ~1366x930, 11": ~1180x740), and a
+   pure uniform scale letterboxed both sides by 60-100px. --x is that surplus in
+   design pixels; the player and transcript cards widen by it and the inspector
+   and Previous/Next shift right by it, so nothing reflows or changes size
+   vertically. Taller-than-4:3 screens keep the original width-fit (--x = 0). */
 function fit() {
-  const s = Math.min(window.innerWidth / 1366, window.innerHeight / 1024);
-  document.documentElement.style.setProperty('--s', s);
+  const w = window.innerWidth, h = window.innerHeight;
+  const s = Math.min(w / 1366, h / 1024);
+  const x = Math.max(0, w / s - 1366);
+  const st = document.documentElement.style;
+  st.setProperty('--s', s);
+  st.setProperty('--x', x + 'px');
+  st.setProperty('--tx', (w - (1366 + x) * s) / 2 + 'px');
+  st.setProperty('--ty', (h - 1024 * s) / 2 + 'px');
 }
 window.addEventListener('resize', fit);
 window.addEventListener('orientationchange', () => setTimeout(fit, 120));

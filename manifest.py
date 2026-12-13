@@ -106,6 +106,28 @@ def upsert(df: pd.DataFrame, record: dict) -> pd.DataFrame:
     return df
 
 
+def video_file(row) -> "Path | None":
+    """The reel's mp4 on disk, or None — use this, not Path(row["video_path"]).
+
+    `video_path` is stored ABSOLUTE, so moving the project folder strands every
+    row: the old path no longer exists even though the file sits right there in
+    data/videos. That once made `web` prune its whole video farm (and would have
+    made `web --upload --delete` empty the R2 bucket). The stored path is tried
+    first; failing that, the file is looked up by name in config.VIDEO_DIR,
+    where both fetch stages always write it.
+    """
+    from pathlib import Path
+
+    raw = row.get("video_path") if hasattr(row, "get") else None
+    if is_empty(raw):
+        return None
+    stored = Path(str(raw))
+    if stored.exists():
+        return stored
+    local = config.VIDEO_DIR / stored.name
+    return local if local.exists() else None
+
+
 def is_empty(value) -> bool:
     """True if a cell is missing/blank (handles NaN, None, '')."""
     return value is None or (isinstance(value, float) and pd.isna(value)) or \

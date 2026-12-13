@@ -130,8 +130,7 @@ def run(limit: int | None = None, force: bool = False) -> None:
             continue
         if not force and not manifest.is_empty(row["transcript"]):
             continue
-        video_path = row["video_path"]
-        if manifest.is_empty(video_path) or not Path(video_path).exists():
+        if manifest.video_file(row) is None:
             continue
         pending.append(idx)
 
@@ -146,7 +145,7 @@ def run(limit: int | None = None, force: bool = False) -> None:
     prog = Progress(len(pending), unit="reel")
     for idx in pending:
         shortcode = df.at[idx, "shortcode"]
-        video_path = df.at[idx, "video_path"]
+        video_path = str(manifest.video_file(df.loc[idx]))
         prog.start(f"transcribing {shortcode}...")
         try:
             text = _transcribe_one(model, video_path)
